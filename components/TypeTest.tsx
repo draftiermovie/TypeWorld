@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchText, scoreTest, simulate, type Results } from "@/lib/api";
+import Keyboard from "@/components/Keyboard";
 
 type Screen = "start" | "demo" | "test" | "results";
 
 const DURATIONS = [60, 120, 180];
+const LINE_HEIGHT = 44; // px, one line of the text window
 
 function formatTime(s: number) {
   const m = Math.floor(s / 60);
@@ -22,10 +24,7 @@ export default function TypeTest() {
   return (
     <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-5 py-10">
       <header className="mb-8 flex items-center justify-between">
-        <button
-          onClick={() => setScreen("start")}
-          className="text-xl font-bold tracking-tight"
-        >
+        <button onClick={() => setScreen("start")} className="text-xl font-bold tracking-tight">
           Type<span className="text-accent">trainer</span>
         </button>
         <span className="text-sm text-ink/60">Typetest</span>
@@ -124,16 +123,10 @@ function StartScreen(props: {
         <DurationPicker duration={props.duration} setDuration={props.setDuration} />
       </div>
       <div className="mt-8 flex flex-wrap gap-3">
-        <button
-          onClick={props.onStart}
-          className="rounded-lg bg-accent px-6 py-3 font-semibold text-white hover:brightness-110"
-        >
+        <button onClick={props.onStart} className="rounded-lg bg-accent px-6 py-3 font-semibold text-white hover:brightness-110">
           Start test
         </button>
-        <button
-          onClick={props.onDemo}
-          className="rounded-lg px-6 py-3 font-semibold ring-1 ring-ink/20 hover:ring-ink/40"
-        >
+        <button onClick={props.onDemo} className="rounded-lg px-6 py-3 font-semibold ring-1 ring-ink/20 hover:ring-ink/40">
           Demomodus
         </button>
       </div>
@@ -143,7 +136,8 @@ function StartScreen(props: {
 
 /* ------------------------------------------------------------------ */
 
-type DemoFields = { wpm: string; accuracy: string; mistakes: string; score: string };
+type DemoFields = { kpm: string; wpm: string; accuracy: string; mistakes: string; score: string };
+const EMPTY_FIELDS: DemoFields = { kpm: "", wpm: "", accuracy: "", mistakes: "", score: "" };
 
 function DemoConfig(props: {
   duration: number;
@@ -151,7 +145,7 @@ function DemoConfig(props: {
   onBack: () => void;
   onStart: (r: Results) => void;
 }) {
-  const [fields, setFields] = useState<DemoFields>({ wpm: "", accuracy: "", mistakes: "", score: "" });
+  const [fields, setFields] = useState<DemoFields>(EMPTY_FIELDS);
   const [preview, setPreview] = useState<Results | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -159,19 +153,20 @@ function DemoConfig(props: {
     const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(",", ".")));
     const input = {
       duration_seconds: props.duration,
+      kpm: num(fields.kpm),
       wpm: num(fields.wpm),
       accuracy: num(fields.accuracy),
       mistakes: num(fields.mistakes),
       score: num(fields.score),
     };
-    if (Object.values(input).some((v) => v !== null && Number.isNaN(v))) {
+    if (Object.values(input).some((v) => typeof v === "number" && Number.isNaN(v))) {
       setPreview(null);
       setError("Gebruik alleen getallen.");
       return;
     }
     if (input.mistakes !== null) input.mistakes = Math.max(0, Math.round(input.mistakes));
     if (input.score !== null) input.score = Math.max(0, Math.round(input.score));
-    const filled = [input.wpm, input.accuracy, input.mistakes, input.score].filter((v) => v !== null).length;
+    const filled = [input.kpm, input.wpm, input.accuracy, input.mistakes, input.score].filter((v) => v !== null).length;
     if (filled < 2) {
       setPreview(null);
       setError("Vul minstens twee waarden in. De rest wordt berekend.");
@@ -197,14 +192,14 @@ function DemoConfig(props: {
     };
   }, [fields, props.duration]);
 
-  const field = (key: keyof DemoFields, label: string, suffix?: string) => (
+  const field = (key: keyof DemoFields, label: string, suffix?: string, hint?: string) => (
     <label className="block">
       <span className="mb-1 block text-sm font-medium">{label}</span>
       <div className="flex items-center rounded-lg bg-white ring-1 ring-ink/20 focus-within:ring-2 focus-within:ring-accent">
         <input
           inputMode="decimal"
           value={fields[key]}
-          placeholder={preview ? String(preview[key]) : "auto"}
+          placeholder={preview && hint ? String(hint) : "auto"}
           onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
           className="w-full rounded-lg bg-transparent px-3 py-2 outline-none placeholder:text-ink/35"
         />
@@ -221,7 +216,8 @@ function DemoConfig(props: {
       <h1 className="text-2xl font-bold">Stel een gesimuleerde uitslag in</h1>
       <p className="mt-2 text-sm text-ink/70">
         Vul twee of meer waarden in. Lege velden worden berekend. Na de test zie je deze waarden
-        in plaats van je echte resultaat, duidelijk gemarkeerd als simulatie.
+        in plaats van je echte resultaat, duidelijk gemarkeerd als simulatie. Gebruik aanslagen
+        per minuut of WPM, niet allebei.
       </p>
 
       <div className="mt-6">
@@ -230,10 +226,11 @@ function DemoConfig(props: {
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-4">
-        {field("wpm", "Typesnelheid", "WPM")}
-        {field("accuracy", "Nauwkeurigheid", "%")}
-        {field("mistakes", "Aantal fouten")}
-        {field("score", "Eindscore")}
+        {field("kpm", "Aanslagen per minuut", undefined, preview ? String(preview.kpm) : undefined)}
+        {field("wpm", "Typesnelheid", "WPM", preview ? String(preview.wpm) : undefined)}
+        {field("accuracy", "Nauwkeurigheid", "%", preview ? String(preview.accuracy) : undefined)}
+        {field("mistakes", "Aantal fouten", undefined, preview ? String(preview.mistakes) : undefined)}
+        {field("score", "Eindscore", undefined, preview ? String(preview.score) : undefined)}
       </div>
 
       <div className="mt-4 min-h-6 text-sm">
@@ -241,8 +238,8 @@ function DemoConfig(props: {
           <span className="text-ink/60">{error}</span>
         ) : preview ? (
           <span className="text-ink/70">
-            Berekend: {preview.wpm} WPM · {preview.accuracy}% · {preview.mistakes} fouten · score{" "}
-            {preview.score} · {preview.keystrokes} aanslagen
+            Berekend: {preview.kpm} aanslagen per minuut · {preview.accuracy}% · {preview.mistakes} fouten · score{" "}
+            {preview.score}
           </span>
         ) : null}
       </div>
@@ -282,6 +279,9 @@ function TestScreen(props: {
   const keystrokes = useRef(0);
   const errors = useRef(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const currentRef = useRef<HTMLSpanElement>(null);
+  const textBoxRef = useRef<HTMLDivElement>(null);
+  const [line, setLine] = useState(0);
   const lastId = useRef<number | undefined>(undefined);
 
   const load = useCallback(() => {
@@ -291,6 +291,7 @@ function TestScreen(props: {
     setStartedAt(null);
     setFinishing(false);
     setFinishError(null);
+    setLine(0);
     keystrokes.current = 0;
     errors.current = 0;
     fetchText(lastId.current)
@@ -325,9 +326,7 @@ function TestScreen(props: {
         errors: errors.current,
       })
         .then(onFinish)
-        .catch((e: Error) => {
-          setFinishError(e.message);
-        });
+        .catch((e: Error) => setFinishError(e.message));
     },
     [text, demoResults, onFinish],
   );
@@ -342,6 +341,15 @@ function TestScreen(props: {
   useEffect(() => {
     if (startedAt && !finishing && remaining <= 0) finish(typed, duration);
   }, [remaining, startedAt, finishing, finish, typed, duration]);
+
+  // Keep the line with the current letter at the top of the text window.
+  useLayoutEffect(() => {
+    const el = currentRef.current;
+    const box = textBoxRef.current;
+    if (!el || !box) return;
+    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    setLine(Math.max(0, Math.round(top / LINE_HEIGHT)));
+  }, [typed, text]);
 
   const onChange = (value: string) => {
     if (!text || finishing) return;
@@ -365,6 +373,7 @@ function TestScreen(props: {
   };
 
   const progress = text ? typed.length / text.text.length : 0;
+  const nextChar = text ? text.text[typed.length] : undefined;
 
   return (
     <Card>
@@ -413,41 +422,60 @@ function TestScreen(props: {
       {!text && !loadError && <div className="py-10 text-center text-ink/50">Tekst laden…</div>}
 
       {text && (
-        <div className="relative cursor-text" onClick={() => inputRef.current?.focus()}>
-          <p className="select-none font-mono text-lg leading-9">
-            {Array.from(text.text).map((ch, i) => {
-              let cls = "text-ink/40";
-              if (i < typed.length) {
-                cls = typed[i] === ch ? "text-good" : "bg-bad/15 text-bad rounded-sm";
-              }
-              const current = i === typed.length;
-              return (
-                <span key={i} className={`relative ${cls}`}>
-                  {current && <span className="caret absolute -left-px top-1 bottom-1 w-0.5 bg-accent" />}
-                  {ch}
-                </span>
-              );
-            })}
-          </p>
-          <textarea
-            ref={inputRef}
-            value={typed}
-            onChange={(e) => onChange(e.target.value)}
-            onPaste={(e) => e.preventDefault()}
-            onDrop={(e) => e.preventDefault()}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-label="Typ hier de tekst"
-            className="absolute inset-0 h-full w-full resize-none opacity-0"
-          />
+        <div className="relative">
+          <div
+            ref={textBoxRef}
+            className="relative h-[132px] cursor-text overflow-hidden rounded-xl bg-paper px-5 py-2"
+            onClick={() => inputRef.current?.focus()}
+          >
+            <p
+              className="select-none font-mono text-lg tracking-[0.08em] transition-transform duration-200"
+              style={{ lineHeight: `${LINE_HEIGHT}px`, transform: `translateY(-${line * LINE_HEIGHT}px)` }}
+            >
+              {Array.from(text.text).map((ch, i) => {
+                let cls = "text-ink/40";
+                if (i < typed.length) cls = typed[i] === ch ? "text-good" : "bg-bad/15 text-bad rounded-sm";
+                const current = i === typed.length;
+                return (
+                  <span
+                    key={i}
+                    ref={current ? currentRef : undefined}
+                    className={`${cls} ${current ? "underline decoration-accent decoration-2 underline-offset-8" : ""}`}
+                  >
+                    {ch}
+                  </span>
+                );
+              })}
+            </p>
+            <textarea
+              ref={inputRef}
+              value={typed}
+              onChange={(e) => onChange(e.target.value)}
+              onPaste={(e) => e.preventDefault()}
+              onDrop={(e) => e.preventDefault()}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-label="Typ hier de tekst"
+              className="absolute inset-0 h-full w-full resize-none opacity-0"
+            />
+            {!startedAt && (
+              <div className="absolute inset-0 flex items-center justify-center bg-paper/90 p-6">
+                <div className="max-w-sm rounded-xl bg-white p-5 text-center shadow-md ring-1 ring-ink/10">
+                  <p className="font-semibold">Begin met typen om de tijd te starten.</p>
+                  <p className="mt-2 text-sm text-ink/70">
+                    Je mag fouten verbeteren met de backspace.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {text && !startedAt && (
-        <p className="mt-6 text-center text-sm text-ink/50">Begin met typen om de tijd te starten.</p>
-      )}
+      {text && <Keyboard next={nextChar} />}
+
       {finishError && (
         <div className="mt-6 rounded-lg bg-red-50 p-4 text-sm text-bad">
           {finishError}{" "}
@@ -471,6 +499,14 @@ function Stat({ label, value, big }: { label: string; value: string; big?: boole
   );
 }
 
+function feedback(r: Results): string {
+  if (r.mistakes > 3 && r.kpm >= 100)
+    return "Je tempo is goed, maar je maakt nog veel fouten. Typ iets rustiger en verbeter fouten meteen.";
+  if (r.kpm < 100) return "Goed bezig. Blijf oefenen en probeer de toetsen te onthouden zonder naar je handen te kijken.";
+  if (r.mistakes === 0 && r.kpm >= 200) return "Heel sterk: snel en zonder fouten.";
+  return "Mooi resultaat. Oefen door, dan worden de snelheid en nauwkeurigheid steeds beter.";
+}
+
 function ResultsScreen(props: { results: Results; onRetry: () => void; onHome: () => void }) {
   const r = props.results;
   return (
@@ -491,18 +527,23 @@ function ResultsScreen(props: { results: Results; onRetry: () => void; onHome: (
       )}
       <div className="relative">
         <h1 className="text-2xl font-bold">{r.simulated ? "Uitslag (simulatie)" : "Jouw uitslag"}</h1>
+
         <div className="mt-6 grid grid-cols-2 gap-4">
-          <Stat big label="Typesnelheid" value={`${r.wpm} WPM`} />
-          <Stat big label="Eindscore" value={String(r.score)} />
+          <Stat big label="Aanslagen per minuut" value={String(r.kpm)} />
+          <Stat big label="Fouten" value={String(r.mistakes)} />
+        </div>
+        <p className="mt-4 rounded-xl bg-paper p-4 text-sm text-ink/80">{feedback(r)}</p>
+
+        <div className="mt-4 grid grid-cols-2 gap-4">
+          <Stat label="Typesnelheid (WPM)" value={`${r.wpm}`} />
           <Stat label="Nauwkeurigheid" value={`${r.accuracy}%`} />
-          <Stat label="Fouten" value={String(r.mistakes)} />
+          <Stat label="Eindscore" value={String(r.score)} />
           <Stat label="Bruto snelheid" value={`${r.raw_wpm} WPM`} />
-          <Stat label="Aanslagen" value={String(r.keystrokes)} />
-          <Stat label="Correcte tekens" value={String(r.correct_chars)} />
+          <Stat label="Aanslagen totaal" value={String(r.keystrokes)} />
           <Stat label="Tijd" value={formatTime(r.elapsed_seconds)} />
         </div>
         <p className="mt-4 text-xs text-ink/50">
-          Score = WPM × (nauwkeurigheid)² × 10. WPM telt alleen correct getypte tekens (5 tekens = 1 woord).
+          Aanslagen per minuut = correct getypte tekens per minuut. WPM = aanslagen / 5. Score = WPM × (nauwkeurigheid)² × 10.
         </p>
         <div className="mt-8 flex gap-3">
           <button onClick={props.onRetry} className="rounded-lg bg-accent px-6 py-3 font-semibold text-white hover:brightness-110">

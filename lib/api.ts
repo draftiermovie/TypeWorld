@@ -1,4 +1,5 @@
 export type Results = {
+  kpm: number;
   wpm: number;
   raw_wpm: number;
   accuracy: number;
@@ -12,6 +13,7 @@ export type Results = {
 
 export type SimulateInput = {
   duration_seconds: number;
+  kpm: number | null;
   wpm: number | null;
   accuracy: number | null;
   mistakes: number | null;

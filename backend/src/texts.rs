@@ -1,0 +1,9 @@
+//! Original Dutch practice texts. Written for this project.
+
+pub const TEXTS: &[&str] = &[
+    "Op een rustige zondagochtend fietste Sanne langs de rivier naar de bakker. De zon scheen over het water en een paar eenden zwommen tussen het riet. Bij de brug stopte ze even om naar de boten te kijken die langzaam voorbij voeren. Daarna kocht ze vers brood, een paar krentenbollen en een stuk appeltaart voor bij de koffie.",
+    "Wie goed wil leren typen, begint met de juiste houding. Zet je voeten plat op de grond, houd je polsen recht en laat je vingers licht op de middelste rij rusten. Kijk zo min mogelijk naar het toetsenbord en vertrouw op je geheugen. In het begin gaat het langzaam, maar na een paar weken oefenen merk je dat je steeds sneller en nauwkeuriger wordt.",
+    "In het museum hing een groot schilderij van een haven vol schepen. De kleuren waren donker, maar het licht op de golven leek bijna echt. Een gids vertelde dat de schilder maanden aan het werk had gezeten en elke dag naar de kade liep om de lucht te bestuderen. Na de rondleiding dronken de bezoekers thee in het kleine café naast de ingang.",
+    "De trein naar Utrecht had tien minuten vertraging door een storing bij het station. Op het perron wachtten reizigers met koffiebekers en tassen vol boodschappen. Een jongen las een boek over sterrenkunde, terwijl een oudere vrouw haar kruiswoordpuzzel afmaakte. Toen de trein eindelijk binnenreed, zocht iedereen snel een plekje bij het raam.",
+    "Een moestuin vraagt geduld en aandacht. In het voorjaar zaai je wortels, sla en radijsjes, en in de zomer geef je elke avond water. Slakken en vogels proberen ook een deel van de oogst te krijgen, dus een net over de bedden is geen overbodige luxe. Wie volhoudt, kan in september genieten van zelfgekweekte tomaten en courgettes.",
+];

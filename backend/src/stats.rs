@@ -1,5 +1,6 @@
 //! Scoring rules shared by real and simulated results.
 //!
+//! - Aanslagen per minuut = correct getypte tekens / minuten
 //! - WPM (netto)  = correct getypte tekens / 5 / minuten
 //! - Bruto WPM    = alle getypte tekens / 5 / minuten
 //! - Nauwkeurigheid = (aanslagen - fouten) / aanslagen * 100
@@ -9,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Clone, PartialEq)]
 pub struct Results {
+    /// Aanslagen per minuut (correct getypte tekens per minuut).
+    pub kpm: u32,
     pub wpm: f64,
     pub raw_wpm: f64,
     pub accuracy: f64,
@@ -34,6 +37,7 @@ pub struct ScoreRequest {
 #[derive(Debug, Deserialize)]
 pub struct SimulateRequest {
     pub duration_seconds: f64,
+    pub kpm: Option<f64>,
     pub wpm: Option<f64>,
     pub accuracy: Option<f64>,
     pub mistakes: Option<u32>,
@@ -65,6 +69,7 @@ pub fn score(req: &ScoreRequest) -> Result<Results, String> {
         (req.keystrokes - req.errors) as f64 / req.keystrokes as f64 * 100.0
     };
     Ok(Results {
+        kpm: (wpm * 5.0).round() as u32,
         wpm: round1(wpm),
         raw_wpm: round1(raw_wpm),
         accuracy: round1(accuracy),
@@ -83,6 +88,14 @@ pub fn simulate(req: &SimulateRequest) -> Result<Results, String> {
     if !(req.duration_seconds > 0.0 && req.duration_seconds <= 3600.0) {
         return Err("Ongeldige testduur.".into());
     }
+    if req.kpm.is_some() && req.wpm.is_some() {
+        return Err("Vul aanslagen per minuut óf WPM in, niet allebei.".into());
+    }
+    if let Some(k) = req.kpm {
+        if !(0.0..=2000.0).contains(&k) {
+            return Err("Aanslagen per minuut moet tussen 0 en 2000 liggen.".into());
+        }
+    }
     if let Some(w) = req.wpm {
         if !(0.0..=400.0).contains(&w) {
             return Err("WPM moet tussen 0 en 400 liggen.".into());
@@ -94,7 +107,7 @@ pub fn simulate(req: &SimulateRequest) -> Result<Results, String> {
         }
     }
     let minutes = req.duration_seconds / 60.0;
-    let mut wpm = req.wpm;
+    let mut wpm = req.wpm.or(req.kpm.map(|k| k / 5.0));
     let mut acc = req.accuracy;
     let mut mistakes = req.mistakes.map(|m| m as f64);
 
@@ -136,6 +149,7 @@ pub fn simulate(req: &SimulateRequest) -> Result<Results, String> {
     let mistakes = mistakes.unwrap_or(0.0).max(0.0).round() as u32;
     let correct = (wpm * 5.0 * minutes).round() as u32;
     Ok(Results {
+        kpm: req.kpm.map(|k| k.round() as u32).unwrap_or((wpm * 5.0).round() as u32),
         wpm: round1(wpm),
         raw_wpm: round1((correct + mistakes) as f64 / 5.0 / minutes),
         accuracy: round1(acc),
@@ -156,6 +170,7 @@ mod tests {
     fn real_score() {
         let r = score(&ScoreRequest { elapsed_seconds: 60.0, correct_chars: 200, typed_chars: 210, keystrokes: 220, errors: 11 }).unwrap();
         assert_eq!(r.wpm, 40.0);
+        assert_eq!(r.kpm, 200);
         assert_eq!(r.accuracy, 95.0);
         assert_eq!(r.score, 361);
         assert!(!r.simulated);
@@ -163,7 +178,7 @@ mod tests {
 
     #[test]
     fn simulate_from_wpm_and_accuracy() {
-        let r = simulate(&SimulateRequest { duration_seconds: 60.0, wpm: Some(50.0), accuracy: Some(96.0), mistakes: None, score: None }).unwrap();
+        let r = simulate(&SimulateRequest { duration_seconds: 60.0, kpm: None, wpm: Some(50.0), accuracy: Some(96.0), mistakes: None, score: None }).unwrap();
         assert_eq!(r.mistakes, 10);
         assert_eq!(r.score, 461);
         assert!(r.simulated);
@@ -171,20 +186,28 @@ mod tests {
 
     #[test]
     fn simulate_from_score_and_accuracy() {
-        let r = simulate(&SimulateRequest { duration_seconds: 60.0, wpm: None, accuracy: Some(100.0), mistakes: None, score: Some(600) }).unwrap();
+        let r = simulate(&SimulateRequest { duration_seconds: 60.0, kpm: None, wpm: None, accuracy: Some(100.0), mistakes: None, score: Some(600) }).unwrap();
         assert_eq!(r.wpm, 60.0);
         assert_eq!(r.mistakes, 0);
     }
 
     #[test]
     fn simulate_from_wpm_and_mistakes() {
-        let r = simulate(&SimulateRequest { duration_seconds: 60.0, wpm: Some(40.0), accuracy: None, mistakes: Some(0), score: None }).unwrap();
+        let r = simulate(&SimulateRequest { duration_seconds: 60.0, kpm: None, wpm: Some(40.0), accuracy: None, mistakes: Some(0), score: None }).unwrap();
         assert_eq!(r.accuracy, 100.0);
         assert_eq!(r.score, 400);
     }
 
     #[test]
+    fn simulate_from_kpm_and_mistakes() {
+        let r = simulate(&SimulateRequest { duration_seconds: 60.0, kpm: Some(150.0), wpm: None, accuracy: None, mistakes: Some(2), score: None }).unwrap();
+        assert_eq!(r.kpm, 150);
+        assert_eq!(r.wpm, 30.0);
+        assert_eq!(r.accuracy, 98.7);
+    }
+
+    #[test]
     fn simulate_needs_two_values() {
-        assert!(simulate(&SimulateRequest { duration_seconds: 60.0, wpm: Some(40.0), accuracy: None, mistakes: None, score: None }).is_err());
+        assert!(simulate(&SimulateRequest { duration_seconds: 60.0, kpm: None, wpm: Some(40.0), accuracy: None, mistakes: None, score: None }).is_err());
     }
 }
